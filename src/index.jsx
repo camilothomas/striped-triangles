@@ -1,5 +1,5 @@
 import React from 'react';
-import ReactDOM from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import './index.css';
 
 function RadioBtn(props) {
@@ -153,9 +153,9 @@ class SizeSelector extends React.Component {
 
 
 
-ReactDOM.render(
-  <SizeSelector />,
-  document.getElementById('root')
+const root = createRoot(document.getElementById('root'));
+root.render(
+  <SizeSelector />
 );
 
 function degToRad(degrees) {
