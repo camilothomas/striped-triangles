@@ -19,43 +19,132 @@ class RectangleCanvas extends React.Component {
   constructor(props) {
   	super(props);
   	this.canvasRef = React.createRef();
-  }
-
-  drawStuff() {
-  	const canvas = this.canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    let w = this.props.size*1.618;
-    let h = this.props.size;
-    let a = this.props.triSize;
-    ctx.fillStyle = '#ffff99';
-    ctx.fillRect(0,0,w,h);
-    ctx.fillStyle = 'rgb(125, 125, 25)';
-  	ctx.beginPath();
-    ctx.moveTo(w/2-a/2, 0);
-    ctx.lineTo(w/2+a/2, 0);
-    let triHeight = a/2*Math.tan(degToRad(60));
-    let adjTriHeight = triHeight*this.props.triHeight;
-    ctx.lineTo(w/2, adjTriHeight);
-    ctx.lineTo(w/2-a/2, 0);
-    ctx.fill();
+  	// Drawn geometry. Props are the radio targets; this catches up over ANIM_MS.
+  	this.current = {
+  		size: props.size,
+  		triSize: props.triSize,
+  		triHeight: props.triHeight,
+  	};
+  	this.anim = null;
+  	this.rafId = null;
+  	this.tick = this.tick.bind(this);
   }
 
   componentDidMount() {
   	this.drawStuff();
   }
-  componentDidUpdate() {
+
+  componentDidUpdate(prevProps) {
+  	if (
+  		prevProps.size !== this.props.size ||
+  		prevProps.triSize !== this.props.triSize ||
+  		prevProps.triHeight !== this.props.triHeight
+  	) {
+  		this.animateToProps();
+  	}
+  	// Setting the canvas width attribute clears the bitmap, so redraw after commit.
   	this.drawStuff();
   }
+
+  componentWillUnmount() {
+  	if (this.rafId != null) {
+  		cancelAnimationFrame(this.rafId);
+  		this.rafId = null;
+  	}
+  	this.anim = null;
+  }
+
+  animateToProps() {
+  	const to = {
+  		size: this.props.size,
+  		triSize: this.props.triSize,
+  		triHeight: this.props.triHeight,
+  	};
+  	if (prefersReducedMotion()) {
+  		if (this.rafId != null) {
+  			cancelAnimationFrame(this.rafId);
+  			this.rafId = null;
+  		}
+  		this.anim = null;
+  		this.current = to;
+  		this.drawStuff();
+  		return;
+  	}
+  	// Retarget from whatever is on screen, including a value mid-ease.
+  	this.anim = {
+  		from: {
+  			size: this.current.size,
+  			triSize: this.current.triSize,
+  			triHeight: this.current.triHeight,
+  		},
+  		to: to,
+  		start: performance.now(),
+  	};
+  	if (this.rafId == null) {
+  		this.rafId = requestAnimationFrame(this.tick);
+  	}
+  }
+
+  tick(now) {
+  	const anim = this.anim;
+  	if (!anim) {
+  		this.rafId = null;
+  		return;
+  	}
+  	let t = (now - anim.start) / ANIM_MS;
+  	if (t > 1) t = 1;
+  	const e = easeInOut(t);
+  	this.current = {
+  		size: anim.from.size + (anim.to.size - anim.from.size) * e,
+  		triSize: anim.from.triSize + (anim.to.triSize - anim.from.triSize) * e,
+  		triHeight: anim.from.triHeight + (anim.to.triHeight - anim.from.triHeight) * e,
+  	};
+  	if (t === 1) {
+  		this.current = anim.to;
+  		this.anim = null;
+  		this.rafId = null;
+  	} else {
+  		this.rafId = requestAnimationFrame(this.tick);
+  	}
+  	this.drawStuff();
+  }
+
+  drawStuff() {
+  	const canvas = this.canvasRef.current;
+  	if (!canvas) return;
+  	const size = this.current.size;
+  	const a = this.current.triSize;
+  	// Integer bitmap matches the animated rectangle so a growing frame is not clipped.
+  	const w = Math.round(size * 1.618);
+  	const h = Math.round(size);
+  	if (canvas.width !== w) canvas.width = w;
+  	if (canvas.height !== h) canvas.height = h;
+  	const ctx = canvas.getContext('2d');
+  	ctx.fillStyle = '#ffff99';
+  	ctx.fillRect(0, 0, w, h);
+  	ctx.fillStyle = 'rgb(125, 125, 25)';
+  	ctx.beginPath();
+  	ctx.moveTo(w / 2 - a / 2, 0);
+  	ctx.lineTo(w / 2 + a / 2, 0);
+  	const triHeight = a / 2 * Math.tan(degToRad(60));
+  	const adjTriHeight = triHeight * this.current.triHeight;
+  	ctx.lineTo(w / 2, adjTriHeight);
+  	ctx.lineTo(w / 2 - a / 2, 0);
+  	ctx.fill();
+  }
+
   render() {
-    return (
-    	<canvas
-        width={this.props.size*1.618 + 'px'}
-        height={this.props.size + 'px'}
-        ref={this.canvasRef}
-        className='golden-rectangle'
-      >
-      </canvas>
-    );
+  	const w = Math.round(this.current.size * 1.618);
+  	const h = Math.round(this.current.size);
+  	return (
+  		<canvas
+  			width={w}
+  			height={h}
+  			ref={this.canvasRef}
+  			className='golden-rectangle'
+  		>
+  		</canvas>
+  	);
   }
 }
 
@@ -160,4 +249,16 @@ root.render(
 
 function degToRad(degrees) {
 	return degrees * Math.PI / 180;
-};
+}
+
+const ANIM_MS = 500;
+
+function easeInOut(t) {
+	return t < 0.5
+		? 4 * t * t * t
+		: 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function prefersReducedMotion() {
+	return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
